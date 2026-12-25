@@ -1,0 +1,213 @@
+/* 百工 管理台全站基础样式。
+ * 视觉基调对齐 dsh 租户 UI：浅灰底、白色圆角卡、DeepSeek 蓝主色、克制的边框。
+ * 颜色只在这里定义一次，页面样式引用变量。 */
+:root {
+  --ha-primary: #4d6bfe;
+  --ha-primary-hover: #3c58e0;
+  --ha-bg: #f7f8fa;
+  --ha-panel: #ffffff;
+  --ha-text: #1a232c;
+  --ha-text-secondary: #8a94a6;
+  --ha-border: #e5e9f0;
+  --ha-radius: 10px;
+  --ha-logo-bg: #1a232c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--ha-bg);
+  color: var(--ha-text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Element Plus 主色对齐（按钮/链接/激活态）。 */
+:root {
+  --el-color-primary: var(--ha-primary);
+  --el-color-primary-dark-2: var(--ha-primary-hover);
+  --el-color-primary-light-3: #7a8ffe;
+  --el-color-primary-light-5: #a3b0ff;
+  --el-color-primary-light-7: #ccd3ff;
+  --el-color-primary-light-8: #dde2ff;
+  --el-color-primary-light-9: #eef1ff;
+}
+
+/* 登录 / 改密页：居中单卡 + 顶部 logo 标。 */
+.auth-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.auth-card {
+  width: 380px;
+  max-width: 100%;
+  padding: 36px 32px 32px;
+  background: var(--ha-panel);
+  border: 1px solid var(--ha-border);
+  border-radius: var(--ha-radius);
+  box-shadow: 0 8px 24px rgb(26 35 44 / 6%);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.auth-brand__mark {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--ha-logo-bg);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+}
+
+.auth-brand__name {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.auth-brand__sub {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ha-text-secondary);
+}
+
+.auth-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.auth-hint {
+  margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--ha-text-secondary);
+}
+
+/* 管理台顶栏。 */
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 20px;
+  background: var(--ha-panel);
+  border-bottom: 1px solid var(--ha-border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.app-nav__brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  color: var(--ha-text);
+  text-decoration: none;
+}
+
+.app-nav__links {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  /* A flex item defaults to min-width:auto and would push the page wider than
+     the viewport; scroll the links inside their own strip instead. */
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.app-nav__links::-webkit-scrollbar {
+  display: none;
+}
+
+.app-nav__link {
+  padding: 14px 12px;
+  color: #606266;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.app-nav__link:hover {
+  color: var(--ha-primary);
+}
+
+.app-nav__link.router-link-active {
+  color: var(--ha-primary);
+  border-bottom-color: var(--ha-primary);
+}
+
+.app-nav__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .app-nav {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 0 12px;
+  }
+
+  .app-nav__links {
+    order: 3;
+    /* flex-basis must be 100%: the base `flex: 1` (basis 0) would keep the
+       strip on the brand row and squeeze the labels into one-character
+       columns instead of wrapping it onto its own full-width row. */
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .app-nav__brand {
+    padding: 8px 0;
+  }
+
+  .app-nav__link {
+    padding: 10px 8px;
+  }
+}
+
+/* Element Plus dialogs and message boxes carry fixed widths (420–520px);
+   clamp them so their footer actions stay reachable on phones. */
+.el-dialog,
+.el-message-box {
+  max-width: calc(100vw - 32px);
+}
+
+/* 键盘可达性：所有交互元素可见的焦点环。 */
+:focus-visible {
+  outline: 2px solid var(--ha-primary);
+  outline-offset: 2px;
+}

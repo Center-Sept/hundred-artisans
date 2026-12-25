@@ -1,0 +1,31 @@
+{
+  "name": "@hundred-artisans/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "pnpm --filter @hundred-artisans/shared build && vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.build.json && rm -rf dist/migrations && cp -r src/migrations dist/migrations",
+    "bootstrap-admin": "node --import tsx src/cli/bootstrap-admin.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@hundred-artisans/shared": "workspace:*",
+    "argon2": "^0.45.2",
+    "better-sqlite3": "^13.2.0",
+    "fastify": "^5.12.8",
+    "http-proxy": "^1.18.1",
+    "markdown-it": "^14.1.0",
+    "sanitize-html": "^2.14.0",
+    "secure-json-parse": "^4.1.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/http-proxy": "^1.17.17",
+    "@types/markdown-it": "^14.1.2",
+    "@types/sanitize-html": "^2.13.0",
+    "tsx": "catalog:",
+    "ws": "^8.23.1"
+  }
+}

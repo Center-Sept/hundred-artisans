@@ -1,0 +1,6 @@
+# 构建上下文只用于镜像本身，源码树内容无需进入。
+README.md
+Dockerfile
+**/node_modules
+*.log
+mcp/*.test.mjs

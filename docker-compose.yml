@@ -1,0 +1,189 @@
+services:
+  # 受限 Docker API 代理：网关通过它创建/启停租户容器。
+  # 只接入 control（internal）网络，不发布宿主端口；真正的能力收窄在代理的白名单里
+  # （见 apps/docker-proxy/src/allowlist.ts），socket 的 :ro 挂载不能阻止 API 写操作。
+  docker-proxy:
+    image: hundred-artisans-docker-proxy:0.1.0
+    build:
+      context: apps/docker-proxy
+      dockerfile: Dockerfile
+    container_name: hundred-artisans-docker-proxy
+    environment:
+      # 必须监听 0.0.0.0，否则同网络内的 gateway 连不上（服务名解析到容器 eth0）。
+      DOCKER_PROXY_HOST: "0.0.0.0"
+      DOCKER_PROXY_PORT: "23750"
+      DOCKER_PROXY_TOKEN: ${DOCKER_PROXY_TOKEN:?DOCKER_PROXY_TOKEN 未设置：用 openssl rand -hex 32 生成并写入 .env}
+      # 与 gateway 的 container_name 必须逐字一致，否则代理拒绝把网关接入租户网络（403）。
+      DOCKER_PROXY_GATEWAY_CONTAINER: hundred-artisans-gateway
+      # 共享知识库只读挂载：唯一放行的宿主路径，目标固定 /home/artisan/knowledge:ro。
+      # 留空表示不放行任何宿主路径挂载（默认）。启用时必须与 gateway 的
+      # HA_KNOWLEDGE_DIR 指向同一目录，否则网关创建租户会被 403 拒绝。
+      DOCKER_PROXY_KNOWLEDGE_MOUNT: ${DOCKER_PROXY_KNOWLEDGE_MOUNT:-}
+    volumes:
+      # :ro 只防止容器替换 socket 节点，不限制通过 socket 的 Docker API 写操作；
+      # 写权限由代理白名单控制。
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # socket 通常为 root:<docker gid> 0660，容器内 node 用户不在该组，需要补上宿主机 gid：
+    #   stat -c %g /var/run/docker.sock
+    # 未设置 DOCKER_SOCK_GID 时 compose 直接拒绝启动（fail closed），避免以错误的组静默 502。
+    group_add:
+      - ${DOCKER_SOCK_GID:?DOCKER_SOCK_GID 未设置：运行 stat -c %g /var/run/docker.sock 后写入 .env}
+    # 只加入 control（internal）网络：除 gateway 外没有任何服务能访问代理。
+    networks:
+      - control
+    restart: unless-stopped
+    healthcheck:
+      # /_ping 需要令牌，且会被转发到 Docker socket：一次成功同时验证代理进程、
+      # 令牌与 socket 组权限（group_add 配错时这里会持续 unhealthy）。
+      # 头名必须与 apps/docker-proxy/src/server.ts 的 TOKEN_HEADER 一致（脚本会校验）。
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:23750/_ping',{headers:{'x-docker-proxy-token':process.env.DOCKER_PROXY_TOKEN}}).then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
+
+  gateway:
+    # 默认用本地标签；升级回滚演练/多版本并存时可用 HA_GATEWAY_IMAGE 临时指到
+    # 其它标签（scripts/dev/upgrade-rollback-drill.sh 依赖这个入口）。
+    image: ${HA_GATEWAY_IMAGE:-hundred-artisans-gateway:local}
+    build:
+      context: .
+      dockerfile: apps/gateway/Dockerfile
+      args:
+        APT_MIRROR: ${APT_MIRROR:-}
+        EXTRA_CA_B64: ${EXTRA_CA_B64:-}
+    # 代理的 connect 允许名单按容器名精确匹配，这个名字必须与上面
+    # DOCKER_PROXY_GATEWAY_CONTAINER 完全一致。
+    container_name: hundred-artisans-gateway
+    ports:
+      - "127.0.0.1:${HA_GATEWAY_PORT:-8080}:8080"
+    environment:
+      DB_PATH: /data/hundred-artisans.db
+      NODE_ENV: production
+      # 本地 HTTP 冒烟默认 false；生产在 TLS 前置代理后必须设 COOKIE_SECURE=true
+      # （见 .env.example）。不要在这里写死，否则 .env 永远无法生效。
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # admin-ui 从 front 子网访问网关；只信任这个网段，客户端无法伪造 X-Forwarded-For
+      # 绕过按 IP 的登录限流。生产改网络拓扑时同步调整。
+      TRUST_PROXY: "172.31.0.0/24"
+      # 租户运行时：全部 Docker 操作经 docker-proxy，网关自身不挂 socket。
+      DOCKER_PROXY_URL: http://docker-proxy:23750
+      DOCKER_PROXY_TOKEN: ${DOCKER_PROXY_TOKEN:?DOCKER_PROXY_TOKEN 未设置：用 openssl rand -hex 32 生成并写入 .env}
+      # 个人凭据主密钥来自 .env（base64 32 字节，由 scripts/dev/deploy-gateway.sh 生成）；
+      # 允许为空：此时网关正常启动，只有凭据接口 fail closed（503）。
+      HA_SECRETS_KEY: ${HA_SECRETS_KEY:-}
+      # 两步验证（TOTP）强制策略：off（默认）| admins | all。前提是上面配置了
+      # HA_SECRETS_KEY；没有主密钥时 MFA fail closed（503），策略不生效。
+      HA_MFA_REQUIRED: ${HA_MFA_REQUIRED:-off}
+      # SSO（OIDC）是否允许 http IdP：默认 false（生产必须 https）；
+      # 仅 dev/E2E 用 http mock IdP 时置 1。见 docs/runtime/sso.md。
+      HA_SSO_ALLOW_HTTP: ${HA_SSO_ALLOW_HTTP:-}
+      # LDAP/AD 是否允许明文 ldap://：默认 false（生产必须 ldaps://）；
+      # 仅内网/dev 用明文 mock 目录时置 1。见 docs/runtime/sso.md。
+      HA_LDAP_ALLOW_PLAINTEXT: ${HA_LDAP_ALLOW_PLAINTEXT:-}
+      GATEWAY_CONTAINER_NAME: hundred-artisans-gateway
+      # 必须与代理白名单的 hundred-artisans-runtime:<tag> 前缀一致。
+      RUNTIME_IMAGE: ${RUNTIME_IMAGE:-hundred-artisans-runtime:0.2.2-rc.5}
+      # 租户容器的 dsh 监听端口（容器内）。
+      TENANT_PORT: "3080"
+      # 共享项目知识库的宿主目录；留空表示不挂载。启用时网关把所有租户容器的
+      # 该目录只读挂到 /home/artisan/knowledge，且必须与代理的
+      # DOCKER_PROXY_KNOWLEDGE_MOUNT 一致（<目录>:/home/artisan/knowledge:ro）。
+      HA_KNOWLEDGE_DIR: ${HA_KNOWLEDGE_DIR:-}
+      # 网关对外可达的基址，用于生成租户的 HA_PUBLIC_URL。production 下不能是
+      # localhost/回环地址（启动会拒绝），本地冒烟也要填宿主可达地址。
+      TENANT_PUBLIC_BASE_URL: ${TENANT_PUBLIC_BASE_URL:?TENANT_PUBLIC_BASE_URL 未设置：填网关对外可达的绝对 http(s) 地址}
+      # dsh 的 Host 围栏信任列表；留空时由 TENANT_PUBLIC_BASE_URL 的 host 推导。
+      TENANT_TRUSTED_HOSTS: ${TENANT_TRUSTED_HOSTS:-}
+      # 模型配置覆盖层（单行 base64 的 dsh --patch YAML，含模型网关 apiKey）。留空=不注入，
+      # 租户 dsh 里没有可选模型；设置后新创建的租户容器带上，已有容器需重建才生效。
+      TENANT_MODEL_PATCH_B64: ${TENANT_MODEL_PATCH_B64:-}
+      # 模型网关 apiKey（dsh provider 的 apiKeyEnv 引用的实际值）。与上面同时配置。
+      TENANT_MODEL_API_KEY: ${TENANT_MODEL_API_KEY:-}
+      # 团队只读 DB 口令：注入每个租户容器的 DBQ_PASS，供 dbq / enterprise_db_schema 只读取证。
+      # 只放团队只读账号口令；留空=不注入。修改后需重建租户容器才生效。
+      HA_DBQ_PASS: ${HA_DBQ_PASS:-}
+      # 租户容器 seccomp：default（Docker 默认）或 unconfined。工作区默认 sandbox
+      # workspace-write 依赖 bwrap 用户命名空间，Docker 默认 seccomp 会拦；要让它可用
+      # 需设为 unconfined（见 docs/runtime/deployment.md §7）。
+      TENANT_SECCOMP: ${TENANT_SECCOMP:-default}
+      IDLE_STOP_MINUTES: ${IDLE_STOP_MINUTES:-30}
+      # 结构化 JSON 日志级别（fatal|error|warn|info|debug|trace|silent），默认 info。
+      # 每个请求一行 http_request（路由模板/状态/耗时/用户 id），不记录查询串与正文。
+      HA_LOG_LEVEL: ${HA_LOG_LEVEL:-info}
+      # /metrics 的 Bearer 令牌；设置后抓取只认 Authorization: Bearer <token>，
+      # 未设置时 /metrics 要求管理员会话。生产建议配置，便于内网 Prometheus 抓取。
+      HA_METRICS_TOKEN: ${HA_METRICS_TOKEN:-}
+      # Webhook 出站策略：默认只允许 https + 公网地址；ALLOW_HTTP/ALLOW_PRIVATE 仅供
+      # 内网联调，生产不要打开。TIMEOUT/MAX_ATTEMPTS/TICK 留空用网关默认值。
+      HA_WEBHOOK_ALLOW_HTTP: ${HA_WEBHOOK_ALLOW_HTTP:-}
+      HA_WEBHOOK_ALLOW_PRIVATE: ${HA_WEBHOOK_ALLOW_PRIVATE:-}
+      HA_WEBHOOK_TIMEOUT_MS: ${HA_WEBHOOK_TIMEOUT_MS:-}
+      HA_WEBHOOK_MAX_ATTEMPTS: ${HA_WEBHOOK_MAX_ATTEMPTS:-}
+      HA_WEBHOOK_TICK_MS: ${HA_WEBHOOK_TICK_MS:-}
+      # 分层上下文：每用户生效上下文总预算（字符）与 Markdown 快照导出目录（容器内）。
+      # 留空时网关用内置默认值（12000 / /data/context-export）。
+      CONTEXT_MAX_CHARS: ${CONTEXT_MAX_CHARS:-12000}
+      CONTEXT_EXPORT_DIR: ${CONTEXT_EXPORT_DIR:-/data/context-export}
+      # 审计 2.0：哈希链密钥（留空则从 HA_SECRETS_KEY 派生，再无则无密钥 SHA-256）、
+      # 热库保留天数与归档目录。CLI `audit archive/verify` 在容器内读同名变量。
+      HA_AUDIT_HMAC_KEY: ${HA_AUDIT_HMAC_KEY:-}
+      HA_AUDIT_RETENTION_DAYS: ${HA_AUDIT_RETENTION_DAYS:-180}
+      HA_AUDIT_ARCHIVE_DIR: ${HA_AUDIT_ARCHIVE_DIR:-/data/audit-archive}
+      # 迁移安全：应用新迁移前自动快照（VACUUM INTO）。留空＝<库目录>/migration-backups、
+      # 保留 10 份；HA_MIGRATION_BACKUP=off 可关闭（不推荐）。
+      HA_MIGRATION_BACKUP: ${HA_MIGRATION_BACKUP:-}
+      HA_MIGRATION_BACKUP_DIR: ${HA_MIGRATION_BACKUP_DIR:-}
+      HA_MIGRATION_BACKUP_KEEP: ${HA_MIGRATION_BACKUP_KEEP:-}
+      # 用量账本（迁移 016）：刷盘间隔与明细保留天数；留空用网关默认值（30000 / 120，
+      # 保留天数必须 ≥ 报表窗口上限 92）。见 docs/runtime/usage.md。
+      HA_USAGE_FLUSH_MS: ${HA_USAGE_FLUSH_MS:-}
+      HA_USAGE_RETENTION_DAYS: ${HA_USAGE_RETENTION_DAYS:-}
+    volumes:
+      # SQLite 单独放命名卷：镜像以非 root（node）运行，命名卷首次创建时继承 /data 的
+      # node 属主；宿主绑定目录会要求预先 chown 1000:1000。
+      - hundred-artisans-data:/data
+    depends_on:
+      docker-proxy:
+        condition: service_started
+    # 同时接入 control（找 docker-proxy）与 front（被 admin-ui 访问）。
+    networks:
+      - control
+      - front
+    restart: unless-stopped
+
+  admin-ui:
+    image: hundred-artisans-admin-ui:local
+    build:
+      context: .
+      dockerfile: apps/admin-ui/Dockerfile
+    ports:
+      - "${HA_ADMIN_UI_PORT:-8081}:80"
+    depends_on:
+      - gateway
+    # 只在 front 网络：看不到 control 上的 docker-proxy。
+    networks:
+      - front
+    restart: unless-stopped
+
+networks:
+  # 控制面内部网络：不连接外网，只有 gateway 与 docker-proxy。
+  control:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # 对外服务网络：admin-ui 与 gateway。
+  front:
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
+
+volumes:
+  # 仅 SQLite。租户 home 卷（hundred-artisans-home-<uid>）由网关在运行时创建，
+  # 不在这里声明，因此 `docker compose down -v` 不会删除它们。
+  hundred-artisans-data:

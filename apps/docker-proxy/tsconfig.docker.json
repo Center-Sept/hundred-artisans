@@ -1,0 +1,22 @@
+{
+  "//": "Docker 构建专用：构建上下文是 apps/docker-proxy，读不到仓库根的 tsconfig.base.json，故内联同一组 strict 编译选项。仓库内构建仍用 tsconfig.build.json（继承 tsconfig.base.json），两者需要保持一致。",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "types": ["node"],
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": false
+  },
+  "include": ["src/**/*.ts"]
+}
