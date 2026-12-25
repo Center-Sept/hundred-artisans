@@ -67,7 +67,7 @@ async function logout(): Promise<void> {
   <a v-if="showNav" class="skip-link" href="#main-content" @click="focusMainContent">跳到主要内容</a>
   <header v-if="showNav" class="app-nav">
     <RouterLink v-if="showAdminLinks" to="/users" class="app-nav__brand" aria-label="百工 管理台">
-      <span class="app-nav__mark">DSH</span>
+      <span class="app-nav__mark">HA</span>
       <span class="app-nav__name">百工</span>
     </RouterLink>
     <RouterLink
@@ -76,7 +76,7 @@ async function logout(): Promise<void> {
       class="app-nav__brand"
       aria-label="百工 首页"
     >
-      <span class="app-nav__mark">DSH</span>
+      <span class="app-nav__mark">HA</span>
       <span class="app-nav__name">百工</span>
     </RouterLink>
     <nav class="app-nav__links" aria-label="主导航">

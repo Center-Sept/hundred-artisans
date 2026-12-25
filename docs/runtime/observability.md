@@ -118,7 +118,7 @@ Prometheus 规则适用于已部署 Prometheus 的环境；dev 与没有 Prometh
 
 ```bash
 # 群机器人/自建网关：POST JSON，body = {source,ts,alerts[],text}
-MONITOR_ALERT_WEBHOOK='http://10.0.0.8:9000/hundred-artisans' scripts/dev/monitor-dev.sh install
+MONITOR_ALERT_WEBHOOK='http://192.0.2.10:9000/hundred-artisans' scripts/dev/monitor-dev.sh install
 # 邮件兜底：命令从 stdin 收同一份 JSON（示例，按实际 MTA 调整）
 MONITOR_ALERT_CMD='mail -s "hundred-artisans 告警" ops@example.com' scripts/dev/monitor-dev.sh install
 # 验证通道（发一条 test-alert，不要求 docker）
